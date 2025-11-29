@@ -1,0 +1,21 @@
+---
+# ========================================
+# 主 Playbook - 环境 A (手动部署)
+# ========================================
+# 文件说明: Ansible 入口 Playbook，编排所有部署阶段
+# 执行顺序: prepare.yml → deploy.yml
+# ========================================
+
+# 阶段 1: 系统准备 + SSH 互信
+- import_playbook: prepare.yml
+
+# 阶段 2: 容器运行时部署
+- import_playbook: deploy.yml
+
+# ========================================
+# 使用说明
+# ========================================
+# 执行命令: ansible-playbook -i ../hosts.yml playbooks/main.yml
+# 检查语法: ansible-playbook --syntax-check -i ../hosts.yml playbooks/main.yml
+# Dry-run: ansible-playbook -i ../hosts.yml playbooks/main.yml --check
+# ========================================

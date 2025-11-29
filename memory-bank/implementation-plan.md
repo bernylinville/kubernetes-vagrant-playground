@@ -102,7 +102,7 @@
 
   - name: Update apt cache
     ansible.builtin.apt:
-      update_cache: yes
+      update_cache: true
       cache_valid_time: 3600
     when: ansible_os_family == "Debian"
 
@@ -110,7 +110,7 @@
     ansible.builtin.apt:
       name: "{{ os_prep_packages }}"
       state: present
-      update_cache: no
+      update_cache: false
     when: ansible_os_family == "Debian"
 
   - name: Set system timezone
@@ -128,7 +128,7 @@
         192.168.100.21 k8s-worker-1
         192.168.100.22 k8s-worker-2
       marker: "# {mark} ANSIBLE MANAGED K8S HOSTS"
-      create: yes
+      create: true
   ```
 
 - **Handlers 定义** (`handlers/main.yml`):
@@ -206,8 +206,8 @@
       name: "{{ item.name }}"
       value: "{{ item.value }}"
       state: present
-      reload: yes
-      sysctl_set: yes
+      reload: true
+      sysctl_set: true
     loop:
       - { name: 'net.ipv4.ip_forward', value: '1' }
       - { name: 'net.bridge.bridge-nf-call-iptables', value: '1' }
@@ -271,7 +271,7 @@
       size: "{{ ssh_key_bits }}"
       comment: "{{ ssh_key_comment }}"
       state: present
-      force: no
+      force: false
     register: ssh_keypair
 
   - name: Fetch public keys from all nodes
@@ -290,7 +290,7 @@
   - name: Disable SSH host key checking for cluster nodes
     ansible.builtin.blockinfile:
       path: /root/.ssh/config
-      create: yes
+      create: true
       owner: root
       group: root
       mode: '0600'
@@ -423,7 +423,7 @@
     ansible.builtin.unarchive:
       src: "/tmp/containerd-{{ containerd_version }}.tar.gz"
       dest: "{{ containerd_install_dir }}"
-      remote_src: yes
+      remote_src: true
       owner: root
       group: root
     when: not containerd_binary.stat.exists or containerd_download.changed
@@ -434,7 +434,7 @@
     ansible.builtin.copy:
       src: "/tmp/runc.amd64"
       dest: /usr/local/sbin/runc
-      remote_src: yes
+      remote_src: true
       owner: root
       group: root
       mode: '0755'
@@ -459,7 +459,7 @@
     ansible.builtin.unarchive:
       src: "/tmp/cni-plugins-v{{ cni_plugins_version }}.tgz"
       dest: "{{ cni_bin_dir }}"
-      remote_src: yes
+      remote_src: true
       owner: root
       group: root
     when: cni_download.changed
@@ -469,7 +469,7 @@
     ansible.builtin.copy:
       src: /tmp/containerd.service
       dest: /etc/systemd/system/containerd.service
-      remote_src: yes
+      remote_src: true
       owner: root
       group: root
       mode: '0644'
@@ -509,9 +509,9 @@
   - name: Enable and start containerd service
     ansible.builtin.systemd:
       name: containerd
-      enabled: yes
+      enabled: true
       state: started
-      daemon_reload: yes
+      daemon_reload: true
 
   - name: Verify containerd is running
     ansible.builtin.systemd:
@@ -538,13 +538,13 @@
   ---
   - name: Reload systemd daemon
     ansible.builtin.systemd:
-      daemon_reload: yes
+      daemon_reload: true
 
   - name: Restart containerd
     ansible.builtin.systemd:
       name: containerd
       state: restarted
-      enabled: yes
+      enabled: true
     when: containerd_binary.stat.exists | default(false)
   ```
 
@@ -601,7 +601,7 @@
   ---
   - name: Prepare all nodes for Kubernetes
     hosts: all
-    become: yes
+    become: true
     roles:
       - ../../common/roles/os-prep
       - ../../common/roles/kernel-tuning
@@ -613,7 +613,7 @@
   ---
   - name: Deploy container runtime
     hosts: all
-    become: yes
+    become: true
     roles:
       - ../../common/roles/containerd
   ```
@@ -819,10 +819,10 @@ forks = 5
       ansible.builtin.systemd:
         name: containerd
         state: started
-        enabled: yes
+        enabled: true
       register: containerd_start
       failed_when: containerd_start.failed
-      ignore_errors: no
+      ignore_errors: false
 
     - name: Display containerd logs if startup failed
       ansible.builtin.command: journalctl -u containerd -n 50 --no-pager

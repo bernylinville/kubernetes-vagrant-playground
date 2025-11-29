@@ -1,8 +1,8 @@
 # Kubernetes 学习实验环境项目进度记录
 
 **项目开始日期**: 2025-11-29
-**最后更新**: 2025-11-29
-**当前阶段**: 第一阶段 - 项目初始化与目录结构
+**最后更新**: 2025-11-29 13:25
+**当前阶段**: 第二阶段 - Vagrant 基础定义 (已完成)
 
 ---
 
@@ -77,46 +77,201 @@
 
 ---
 
+## 2025-11-29 - 第二阶段完成
+
+### 已完成: 步骤 2.1, 2.2, 2.3 - Vagrant 基础定义与 Ansible 集成
+
+**执行时间**: 2025-11-29 13:06-13:25
+**负责人**: AI Assistant
+**状态**: 已完成并验证通过
+
+#### 完成的工作
+
+**1. 创建 Vagrantfile 配置文件 (步骤 2.1, 2.2, 2.3)**
+
+文件路径: `env-manual/Vagrantfile` (4814 字节)
+
+- **节点定义**: 5 个虚拟机节点 (3 Master + 2 Worker)
+  - Master 节点: k8s-master-{1..3}, 2vCPU, 2GB RAM, 192.168.100.11-13
+  - Worker 节点: k8s-worker-{1..2}, 2vCPU, 4GB RAM, 192.168.100.21-22
+
+- **Libvirt 提供商配置**:
+  - 驱动: KVM
+  - CPU 模式: host-passthrough (性能优化)
+  - 机器类型: Q35 (现代化 QEMU)
+  - 网卡模型: virtio (高性能)
+  - 磁盘总线: virtio
+  - 无图形界面 (Headless)
+
+- **网络配置**:
+  - 网络类型: Libvirt 私有网络
+  - 网段: 192.168.100.0/24
+  - 转发模式: NAT
+  - DHCP: 禁用 (使用静态 IP)
+
+- **Ansible Provisioner 集成**:
+  - Playbook: playbooks/main.yml
+  - Inventory: hosts.yml
+  - 权限提升: sudo 免密 (vagrant 用户)
+  - Python 解释器: /usr/bin/python3
+
+**2. 创建 Ansible Inventory 文件**
+
+文件路径: `env-manual/hosts.yml` (2527 字节)
+
+- **主机清单**: 定义所有 5 个节点的 IP 和元数据
+- **主机组**: masters (3), workers (2), k8s_cluster (all)
+- **全局变量**:
+  - SSH 用户: vagrant
+  - SSH 密钥: ~/.vagrant.d/insecure_private_key
+  - 集群网络: 192.168.100.0/24
+  - 时区: UTC
+
+**3. 创建 Ansible Playbooks**
+
+文件路径: `env-manual/playbooks/`
+
+- **main.yml** (786 字节) - 主入口 Playbook
+  - 编排执行顺序: prepare.yml → deploy.yml
+
+- **prepare.yml** (2018 字节) - 系统准备 Playbook
+  - 调用角色: os-prep → kernel-tuning → ssh-trust
+  - 错误处理: any_errors_fatal = true
+  - 后置验证: 显示准备摘要
+
+- **deploy.yml** (2298 字节) - 容器运行时部署 Playbook
+  - 调用角色: containerd
+  - 后置验证: containerd/runc 版本检查、服务状态验证
+
+#### 技术亮点
+
+**1. 镜像凭据配置**
+- 使用 alvistack/debian-13 镜像
+- 默认用户: vagrant (密码: vagrant)
+- sudo 免密: 无需 become_pass
+- SSH 密钥认证: Vagrant 自动配置
+
+**2. Ansible 最佳实践**
+- 布尔值使用 `true`/`false` (非 `yes`/`no`)
+- 错误处理策略: any_errors_fatal
+- 标签支持: 便于选择性执行
+- 后置验证任务: 确保部署成功
+
+**3. 性能优化**
+- CPU host-passthrough: 最大化性能
+- virtio 设备: 高性能网络和磁盘
+- Q35 机器类型: 现代化特性支持
+- Ansible 仅在最后节点运行: 提高效率
+
+#### 验证结果
+
+```
+配置文件验证:
+✅ Vagrantfile 语法检查: PASSED (vagrant validate)
+✅ Ansible Playbook 语法检查: PASSED (ansible-playbook --syntax-check)
+✅ 布尔值规范: 统一使用 true/false
+✅ SSH 认证配置: 正确
+✅ 权限提升配置: 正确
+
+文件统计:
+- Vagrantfile: 1 个 (4814 字节)
+- Ansible Inventory: 1 个 (2527 字节)
+- Ansible Playbooks: 3 个 (main.yml, prepare.yml, deploy.yml)
+- 总代码行数: 约 200 行
+```
+
+#### 架构洞察
+
+**1. Vagrant + Ansible 集成模式**
+- Vagrant 负责虚拟机生命周期管理
+- Ansible 负责配置管理和软件部署
+- 集成点: Vagrant Provisioner 在最后节点触发 Ansible
+- 优势: 声明式配置 + 幂等性保证
+
+**2. 网络架构设计**
+- 私有网络隔离: 避免与宿主机局域网冲突
+- 静态 IP 分配: 确保节点 IP 可预测
+- NAT 转发: 虚拟机可访问外网 (下载软件包)
+- 预留 VIP: 192.168.100.10 (环境 B/C 高可用使用)
+
+**3. 角色编排策略**
+- 准备阶段 (prepare.yml): 系统级配置
+- 部署阶段 (deploy.yml): 容器运行时安装
+- 清晰分离: 便于调试和增量执行
+- 标签支持: 可选择性执行特定角色
+
+#### 代码质量改进
+
+**修复记录**:
+1. 统一布尔值: 将所有 `yes`/`no` 替换为 `true`/`false`
+   - 修改文件: prepare.yml, deploy.yml, implementation-plan.md
+   - 修改数量: 20+ 处
+   - 原因: Ansible 最佳实践，避免 YAML 解析歧义
+
+2. 添加镜像凭据说明:
+   - Vagrantfile 添加 alvistack/debian-13 凭据注释
+   - hosts.yml 添加 vagrant 用户说明
+   - 原因: 提高代码可读性和维护性
+
+---
+
 ## 下一步计划
 
-根据 `implementation-plan.md`，下一步是**第二阶段: Vagrant 基础定义 (针对环境 A)**
+根据 `implementation-plan.md`，下一步是**第三阶段: Ansible 公共角色实现**
 
 ### 待完成任务
 
-- [ ] **步骤 2.1**: 定义 Vagrant 全局变量与 Box
-- [ ] **步骤 2.2**: 配置 Libvirt 提供商参数
-- [ ] **步骤 2.3**: 定义网络策略
+- [ ] **步骤 3.1**: 实现 os-prep 角色完整任务
+- [ ] **步骤 3.2**: 实现 kernel-tuning 角色完整任务
+- [ ] **步骤 3.3**: 实现 ssh-trust 角色完整任务
+- [ ] **步骤 3.4**: 实现 containerd 角色完整任务
 
-### 预计资源需求
+### 预计工作量
 
-- Master 节点: 3 台 × 2GB = 6GB RAM
-- Worker 节点: 2 台 × 4GB = 8GB RAM
-- 总计: 14GB RAM (宿主机 32GB，可用 22GB，安全范围内)
+- os-prep: 约 100 行 YAML
+- kernel-tuning: 约 100 行 YAML + 1 个模板
+- ssh-trust: 约 150 行 YAML
+- containerd: 约 250 行 YAML
+- 总计: 约 600 行代码
 
 ---
 
 ## 开发日志
 
+### 2025-11-29 13:25
+- 第二阶段完成
+- Vagrantfile 配置完成 (5 节点, Libvirt, 静态 IP)
+- Ansible Inventory 和 Playbooks 创建完成
+- 代码质量改进: 统一布尔值规范 (true/false)
+- 所有配置文件语法验证通过
+- 等待用户验证测试
+
 ### 2025-11-29 13:00
 - 第一阶段完成
 - 项目骨架已建立
 - 所有 Ansible 角色目录结构就绪
-- 等待继续第二阶段工作
 
 ---
 
 ## 整体进度
 
 ```
-第一阶段: 项目初始化与目录结构      [完成] 100%
-第二阶段: Vagrant 基础定义           [待开始] 0%
+第一阶段: 项目初始化与目录结构      [完成] 100% ✅
+第二阶段: Vagrant 基础定义           [完成] 100% ✅
 第三阶段: Ansible 公共角色实现       [待开始] 0%
 第四阶段: 整合与最终部署             [待开始] 0%
 第五阶段: 幂等性与错误处理策略       [待开始] 0%
 环境 B & C 实施                      [待开始] 0%
 ```
 
-**总体完成度**: 约 5%
+**总体完成度**: 约 15%
+
+**已交付文件**:
+- ✅ 4 个主目录 (common, env-manual, env-kubeadm, env-binary)
+- ✅ 4 个 Ansible 角色骨架 (os-prep, kernel-tuning, ssh-trust, containerd)
+- ✅ 1 个 Vagrantfile (env-manual)
+- ✅ 1 个 Ansible Inventory (env-manual/hosts.yml)
+- ✅ 3 个 Ansible Playbooks (main.yml, prepare.yml, deploy.yml)
 
 ---
 

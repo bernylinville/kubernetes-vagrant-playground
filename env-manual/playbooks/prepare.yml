@@ -1,0 +1,55 @@
+---
+# ========================================
+# 系统准备 Playbook - 环境 A
+# ========================================
+# 文件说明: 执行系统级初始化配置和 SSH 互信设置
+# 包含角色: os-prep, kernel-tuning, ssh-trust
+# ========================================
+
+- name: Prepare all nodes for Kubernetes (OS + Kernel + SSH)
+  hosts: all
+  become: true
+  gather_facts: true
+
+  # 错误处理策略: 任意节点失败立即中断
+  any_errors_fatal: true
+
+  # 角色执行顺序 (满足依赖关系)
+  roles:
+    # 角色 1: 操作系统基础准备
+    # 任务: 禁用 Swap, 安装基础工具, 配置时区, /etc/hosts
+    - role: ../../common/roles/os-prep
+      tags: [os-prep, base]
+
+    # 角色 2: 内核参数调优
+    # 任务: 加载内核模块 (overlay, br_netfilter), 配置 sysctl 参数
+    - role: ../../common/roles/kernel-tuning
+      tags: [kernel-tuning, base]
+
+    # 角色 3: SSH 免密互信
+    # 任务: 生成 SSH 密钥对, 分发公钥, 配置 known_hosts
+    - role: ../../common/roles/ssh-trust
+      tags: [ssh-trust, base]
+
+  # 后置验证任务
+  post_tasks:
+    - name: Display preparation summary
+      ansible.builtin.debug:
+        msg: |
+          ========================================
+          系统准备阶段完成!
+          ========================================
+          节点: {{ inventory_hostname }}
+          IP: {{ ansible_host }}
+          角色: {{ node_role }}
+          Swap 状态: {{ 'Disabled' if ansible_swaptotal_mb == 0 else 'Enabled (ERROR)' }}
+          ========================================
+      tags: [always]
+
+# ========================================
+# 使用说明
+# ========================================
+# 单独执行: ansible-playbook -i ../hosts.yml playbooks/prepare.yml
+# 执行特定角色: ansible-playbook -i ../hosts.yml playbooks/prepare.yml --tags os-prep
+# 跳过某些任务: ansible-playbook -i ../hosts.yml playbooks/prepare.yml --skip-tags ssh-trust
+# ========================================

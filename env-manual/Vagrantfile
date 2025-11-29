@@ -1,0 +1,131 @@
+# -*- mode: ruby -*-
+# vi: set ft=ruby :
+
+# ========================================
+# Kubernetes 学习实验环境 - 环境 A (手动部署)
+# ========================================
+# 目标: 提供纯净的基础环境，用于手动练习 kubeadm 或 Hard Way 二进制部署
+# 技术栈: Vagrant + Libvirt (KVM) + Debian 13 + Ansible (仅基础配置)
+# ========================================
+
+# 节点配置数据结构
+NODES = [
+  # Control Plane 节点 (3台)
+  { hostname: "k8s-master-1", ip: "192.168.100.11", memory: 2048, cpus: 2, role: "master" },
+  { hostname: "k8s-master-2", ip: "192.168.100.12", memory: 2048, cpus: 2, role: "master" },
+  { hostname: "k8s-master-3", ip: "192.168.100.13", memory: 2048, cpus: 2, role: "master" },
+  # Worker 节点 (2台)
+  { hostname: "k8s-worker-1", ip: "192.168.100.21", memory: 4096, cpus: 2, role: "worker" },
+  { hostname: "k8s-worker-2", ip: "192.168.100.22", memory: 4096, cpus: 2, role: "worker" },
+]
+
+# 基础镜像配置
+# alvistack/debian-13 默认凭据:
+#   - 用户名: vagrant
+#   - 密码: vagrant (SSH 密钥认证后不需要)
+#   - sudo: 免密 (NOPASSWD)
+BOX_IMAGE = "alvistack/debian-13"
+BOX_VERSION = ">= 0"
+
+Vagrant.configure("2") do |config|
+  # ========================================
+  # 全局配置
+  # ========================================
+
+  # 设置基础镜像
+  config.vm.box = BOX_IMAGE
+  config.vm.box_version = BOX_VERSION
+  config.vm.box_check_update = false
+
+  # 禁用默认的 rsync 同步文件夹
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+
+  # ========================================
+  # Libvirt 提供商全局配置
+  # ========================================
+  config.vm.provider :libvirt do |libvirt|
+    libvirt.driver = "kvm"                     # 使用 KVM 虚拟化
+    libvirt.cpu_mode = "host-passthrough"      # CPU 透传，提高性能
+    libvirt.storage_pool_name = "default"      # Libvirt 存储池
+    libvirt.management_network_name = "default" # 管理网络
+    libvirt.management_network_address = "192.168.100.0/24" # 管理网络网段
+  end
+
+  # ========================================
+  # 节点定义循环
+  # ========================================
+  NODES.each_with_index do |node, index|
+    config.vm.define node[:hostname] do |cfg|
+      # 基础配置
+      cfg.vm.hostname = node[:hostname]
+
+      # 网络配置 - 使用 Libvirt 私有网络 + 静态 IP
+      cfg.vm.network :private_network,
+        ip: node[:ip],
+        netmask: "255.255.255.0",
+        libvirt__network_name: "k8s-labs-network",
+        libvirt__dhcp_enabled: false,
+        libvirt__forward_mode: "nat"
+
+      # 提供商特定配置
+      cfg.vm.provider :libvirt do |lv|
+        lv.memory = node[:memory]
+        lv.cpus = node[:cpus]
+        lv.machine_type = "q35"               # 现代化 QEMU 机器类型
+        lv.video_type = "virtio"              # 轻量级显卡
+        lv.graphics_type = "none"             # 无图形界面 (Headless)
+        lv.nic_model_type = "virtio"          # 高性能网卡
+        lv.disk_bus = "virtio"                # 高性能磁盘总线
+        lv.random_hostname = false            # 使用固定主机名
+      end
+
+      # ========================================
+      # Ansible Provisioner (仅在最后一个节点运行)
+      # ========================================
+      # 原因: Ansible 可以并行操作所有节点，只需在最后一个节点启动时触发一次
+      if index == NODES.length - 1
+        cfg.vm.provision "ansible" do |ansible|
+          # Playbook 路径
+          ansible.playbook = "playbooks/main.yml"
+
+          # Inventory 配置
+          ansible.inventory_path = "hosts.yml"
+          ansible.limit = "all"  # 对所有节点执行
+
+          # 权限提升 (vagrant 用户支持 sudo 免密，无需 become_pass)
+          ansible.become = true
+          ansible.become_user = "root"
+
+          # 调试选项 (可选，调试时启用)
+          # ansible.verbose = "vv"
+
+          # 额外变量传递
+          ansible.extra_vars = {
+            ansible_python_interpreter: "/usr/bin/python3",
+            ansible_ssh_common_args: "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+          }
+
+          # 组变量 (可选)
+          ansible.groups = {
+            "masters" => NODES.select { |n| n[:role] == "master" }.map { |n| n[:hostname] },
+            "workers" => NODES.select { |n| n[:role] == "worker" }.map { |n| n[:hostname] },
+            "all:vars" => {
+              "ansible_user" => "vagrant",
+              "ansible_ssh_private_key_file" => "~/.vagrant.d/insecure_private_key"
+            }
+          }
+        end
+      end
+    end
+  end
+end
+
+# ========================================
+# 使用说明
+# ========================================
+# 启动环境: vagrant up
+# SSH 登录: vagrant ssh k8s-master-1
+# 查看状态: vagrant status
+# 重新配置: vagrant provision
+# 销毁环境: vagrant destroy -f
+# ========================================

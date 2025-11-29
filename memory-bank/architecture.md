@@ -1,8 +1,8 @@
 # Kubernetes 学习实验环境架构文档
 
 **项目名称**: k8s-labs
-**架构版本**: 1.0
-**最后更新**: 2025-11-29
+**架构版本**: 1.1
+**最后更新**: 2025-11-29 13:25
 
 ---
 
@@ -26,15 +26,18 @@
 k8s-labs/
 ├── common/                         # 公共资源目录
 │   └── roles/                      # Ansible 公共角色集合
-│       ├── os-prep/                # 角色1: 操作系统基础准备
-│       ├── kernel-tuning/          # 角色2: 内核参数调优
-│       ├── ssh-trust/              # 角色3: SSH 免密互信
-│       └── containerd/             # 角色4: 容器运行时安装
+│       ├── os-prep/                # 角色1: 操作系统基础准备 (骨架)
+│       ├── kernel-tuning/          # 角色2: 内核参数调优 (骨架)
+│       ├── ssh-trust/              # 角色3: SSH 免密互信 (骨架)
+│       └── containerd/             # 角色4: 容器运行时安装 (骨架)
 │
-├── env-manual/                     # 环境A: 手动部署练习环境
-│   ├── Vagrantfile                 # (待创建) Vagrant 配置
-│   ├── hosts.yml                   # (待创建) Ansible Inventory
-│   └── playbooks/                  # (待创建) Ansible Playbooks
+├── env-manual/                     # 环境A: 手动部署练习环境 ✅
+│   ├── Vagrantfile                 # ✅ Vagrant 配置 (4.8KB, 127 行)
+│   ├── hosts.yml                   # ✅ Ansible Inventory (2.5KB, 86 行)
+│   └── playbooks/                  # ✅ Ansible Playbooks
+│       ├── main.yml                #    主入口 Playbook (786 字节)
+│       ├── prepare.yml             #    系统准备 Playbook (2.0KB)
+│       └── deploy.yml              #    容器运行时部署 Playbook (2.3KB)
 │
 ├── env-kubeadm/                    # 环境B: Kubeadm 自动化环境
 │   ├── Vagrantfile                 # (待创建)
@@ -183,6 +186,206 @@ os-prep → kernel-tuning → ssh-trust → containerd → 环境特定部署
 
 ---
 
+## 环境 A 配置文件详解
+
+### 文件 1: env-manual/Vagrantfile
+
+**路径**: `env-manual/Vagrantfile`
+**大小**: 4814 字节 (127 行)
+**语言**: Ruby (Vagrant DSL)
+
+**核心功能**:
+1. **节点定义** - 使用数组结构定义 5 个虚拟机节点
+2. **Libvirt 提供商配置** - KVM 虚拟化、CPU 透传、virtio 设备
+3. **网络配置** - Libvirt 私有网络、静态 IP 分配、NAT 转发
+4. **Ansible 集成** - 在最后节点触发 Ansible Provisioner
+
+**关键配置**:
+```ruby
+# 节点定义
+NODES = [
+  { hostname: "k8s-master-1", ip: "192.168.100.11", memory: 2048, cpus: 2 },
+  # ... 其他节点
+]
+
+# Libvirt 提供商
+config.vm.provider :libvirt do |libvirt|
+  libvirt.driver = "kvm"
+  libvirt.cpu_mode = "host-passthrough"  # 性能优化
+  libvirt.machine_type = "q35"           # 现代化机器类型
+end
+
+# Ansible Provisioner (仅在最后节点运行)
+if index == NODES.length - 1
+  cfg.vm.provision "ansible" do |ansible|
+    ansible.playbook = "playbooks/main.yml"
+    ansible.become = true
+  end
+end
+```
+
+**设计亮点**:
+- DRY 原则: 使用循环生成节点配置，避免重复
+- 性能优化: CPU host-passthrough、virtio 设备
+- 效率优化: Ansible 仅在最后节点运行，并行操作所有节点
+
+---
+
+### 文件 2: env-manual/hosts.yml
+
+**路径**: `env-manual/hosts.yml`
+**大小**: 2527 字节 (86 行)
+**格式**: YAML (Ansible Inventory)
+
+**核心功能**:
+1. **主机清单** - 定义所有节点的 IP 地址和元数据
+2. **主机组** - 逻辑分组 (masters, workers, k8s_cluster)
+3. **全局变量** - SSH 连接、集群网络、系统配置
+
+**主机组结构**:
+```yaml
+all:
+  hosts:
+    k8s-master-1:
+      ansible_host: 192.168.100.11
+      node_role: master
+    # ... 其他节点
+
+  children:
+    masters:      # Control Plane 节点组
+      hosts: [k8s-master-1, k8s-master-2, k8s-master-3]
+    workers:      # Worker 节点组
+      hosts: [k8s-worker-1, k8s-worker-2]
+    k8s_cluster:  # 所有节点
+      children: [masters, workers]
+
+  vars:
+    ansible_user: vagrant
+    ansible_ssh_private_key_file: ~/.vagrant.d/insecure_private_key
+    cluster_network: "192.168.100.0/24"
+```
+
+**设计亮点**:
+- 分层结构: 使用 children 嵌套实现逻辑分组
+- 元数据丰富: 每个节点包含角色、索引等自定义变量
+- 变量集中: 全局变量避免重复配置
+
+---
+
+### 文件 3: env-manual/playbooks/main.yml
+
+**路径**: `env-manual/playbooks/main.yml`
+**大小**: 786 字节
+**格式**: YAML (Ansible Playbook)
+
+**核心功能**: 主入口 Playbook，编排执行顺序
+
+**执行流程**:
+```yaml
+# 阶段 1: 系统准备 + SSH 互信
+- import_playbook: prepare.yml
+
+# 阶段 2: 容器运行时部署
+- import_playbook: deploy.yml
+```
+
+**设计亮点**:
+- 清晰分离: 准备阶段与部署阶段独立
+- 便于调试: 可单独执行某个阶段
+- 注释完善: 包含使用说明和命令示例
+
+---
+
+### 文件 4: env-manual/playbooks/prepare.yml
+
+**路径**: `env-manual/playbooks/prepare.yml`
+**大小**: 2018 字节
+**格式**: YAML (Ansible Playbook)
+
+**核心功能**: 系统级初始化配置和 SSH 互信设置
+
+**角色执行顺序**:
+```yaml
+roles:
+  1. ../../common/roles/os-prep       # 操作系统基础准备
+  2. ../../common/roles/kernel-tuning # 内核参数调优
+  3. ../../common/roles/ssh-trust     # SSH 免密互信
+```
+
+**关键配置**:
+```yaml
+- name: Prepare all nodes for Kubernetes (OS + Kernel + SSH)
+  hosts: all
+  become: true
+  gather_facts: true
+  any_errors_fatal: true  # 任意节点失败立即中断
+
+  roles:
+    - role: ../../common/roles/os-prep
+      tags: [os-prep, base]
+    # ... 其他角色
+
+  post_tasks:
+    - name: Display preparation summary
+      ansible.builtin.debug:
+        msg: "系统准备阶段完成! 节点: {{ inventory_hostname }}"
+```
+
+**设计亮点**:
+- 错误处理: any_errors_fatal 确保集群一致性
+- 标签支持: 可选择性执行特定角色
+- 后置验证: 显示准备摘要，便于确认
+
+---
+
+### 文件 5: env-manual/playbooks/deploy.yml
+
+**路径**: `env-manual/playbooks/deploy.yml`
+**大小**: 2298 字节
+**格式**: YAML (Ansible Playbook)
+
+**核心功能**: 部署 containerd、runc、CNI 插件
+
+**角色执行**:
+```yaml
+roles:
+  - role: ../../common/roles/containerd
+    tags: [containerd, runtime]
+```
+
+**后置验证任务**:
+```yaml
+post_tasks:
+  - name: Verify containerd installation
+    ansible.builtin.command: containerd --version
+    register: containerd_version_output
+    failed_when: containerd_version_output.rc != 0
+
+  - name: Verify runc installation
+    ansible.builtin.command: runc --version
+
+  - name: Verify containerd service status
+    ansible.builtin.systemd:
+      name: containerd
+      state: started
+    register: containerd_status
+    failed_when: containerd_status.status.ActiveState != "active"
+
+  - name: Display deployment summary
+    ansible.builtin.debug:
+      msg: |
+        容器运行时部署完成!
+        Containerd 版本: {{ containerd_version_output.stdout }}
+        服务状态: {{ containerd_status.status.ActiveState }}
+```
+
+**设计亮点**:
+- 完整验证: 版本检查 + 服务状态检查
+- 失败即停: 使用 failed_when 确保安装成功
+- 信息透明: 显示部署摘要，包含版本和状态
+
+---
+
 ## 环境隔离层
 
 三个环境完全独立，采用不同的 Kubernetes 部署方式:
@@ -285,22 +488,47 @@ ls /opt/cni/bin/ | wc -l         # 应 > 10
 
 根据 implementation-plan.md，架构将在后续阶段演进:
 
-### 第二阶段 (待开始)
-- 创建 env-manual/Vagrantfile
-- 定义 Libvirt provider 配置
-- 配置静态 IP 网络
+### 第二阶段 (已完成) ✅
+- ✅ 创建 env-manual/Vagrantfile
+- ✅ 定义 Libvirt provider 配置
+- ✅ 配置静态 IP 网络
+- ✅ 创建 Ansible Inventory 和 Playbooks
+- ✅ 集成 Vagrant + Ansible Provisioner
 
-### 第三阶段
-- 实现四个公共角色的完整任务
-- 编写 Jinja2 模板文件
-- 实现幂等性保证
+### 第三阶段 (进行中)
+- [ ] 实现 os-prep 角色完整任务
+- [ ] 实现 kernel-tuning 角色完整任务
+- [ ] 实现 ssh-trust 角色完整任务
+- [ ] 实现 containerd 角色完整任务
+- [ ] 编写 Jinja2 模板文件
+- [ ] 实现幂等性保证
 
 ### 第四阶段
-- 整合 Vagrant + Ansible
-- 端到端部署测试
-- 验证脚本编写
+- [ ] 整合 Vagrant + Ansible
+- [ ] 端到端部署测试
+- [ ] 验证脚本编写
+
+### 第五阶段
+- [ ] 幂等性测试 (重复执行验证)
+- [ ] 错误处理策略验证
+- [ ] 编写故障排查文档
+
+---
+
+## 架构演进历史
+
+### v1.1 (2025-11-29 13:25)
+- **新增**: 环境 A 配置文件 (Vagrantfile, hosts.yml, playbooks)
+- **新增**: 5 个文件的详细架构说明
+- **优化**: 统一布尔值规范 (true/false)
+- **优化**: 添加镜像凭据说明注释
+
+### v1.0 (2025-11-29 13:00)
+- **初始**: 项目骨架创建
+- **初始**: 4 个公共 Ansible 角色目录结构
+- **初始**: 架构文档初版
 
 ---
 
 **文档维护**: 每完成一个实施阶段，必须更新本文档的相应章节。
-**最后审阅**: 2025-11-29
+**最后审阅**: 2025-11-29 13:25

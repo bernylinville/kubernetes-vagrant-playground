@@ -1,0 +1,67 @@
+---
+# ========================================
+# 容器运行时部署 Playbook - 环境 A
+# ========================================
+# 文件说明: 部署 containerd, runc, CNI 插件
+# 包含角色: containerd
+# ========================================
+
+- name: Deploy container runtime (containerd + runc + CNI)
+  hosts: all
+  become: true
+  gather_facts: true
+
+  # 错误处理策略: 任意节点失败立即中断
+  any_errors_fatal: true
+
+  # 角色执行
+  roles:
+    # 角色 4: 容器运行时安装
+    # 任务: 二进制安装 containerd, runc, CNI 插件, systemd 服务配置
+    - role: ../../common/roles/containerd
+      tags: [containerd, runtime]
+
+  # 后置验证任务
+  post_tasks:
+    - name: Verify containerd installation
+      ansible.builtin.command: containerd --version
+      register: containerd_version_output
+      changed_when: false
+      failed_when: containerd_version_output.rc != 0
+      tags: [always]
+
+    - name: Verify runc installation
+      ansible.builtin.command: runc --version
+      register: runc_version_output
+      changed_when: false
+      failed_when: runc_version_output.rc != 0
+      tags: [always]
+
+    - name: Verify containerd service status
+      ansible.builtin.systemd:
+        name: containerd
+        state: started
+      register: containerd_status
+      failed_when: containerd_status.status.ActiveState != "active"
+      tags: [always]
+
+    - name: Display deployment summary
+      ansible.builtin.debug:
+        msg: |
+          ========================================
+          容器运行时部署完成!
+          ========================================
+          节点: {{ inventory_hostname }}
+          IP: {{ ansible_host }}
+          Containerd 版本: {{ containerd_version_output.stdout.split('\n')[0] }}
+          Runc 版本: {{ runc_version_output.stdout.split('\n')[0] }}
+          服务状态: {{ containerd_status.status.ActiveState }}
+          ========================================
+      tags: [always]
+
+# ========================================
+# 使用说明
+# ========================================
+# 单独执行: ansible-playbook -i ../hosts.yml playbooks/deploy.yml
+# 验证安装: ansible all -i ../hosts.yml -m shell -a "systemctl status containerd"
+# ========================================
