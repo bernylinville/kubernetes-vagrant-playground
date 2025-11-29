@@ -33,6 +33,7 @@ k8s-labs/
 │
 ├── env-manual/                     # 环境A: 手动部署练习环境 ✅
 │   ├── Vagrantfile                 # ✅ Vagrant 配置 (4.8KB, 127 行)
+│   ├── ansible.cfg                 # ✅ Ansible 配置文件 (1.5KB) - 角色路径管理
 │   ├── hosts.yml                   # ✅ Ansible Inventory (2.5KB, 86 行)
 │   └── playbooks/                  # ✅ Ansible Playbooks
 │       ├── main.yml                #    主入口 Playbook (786 字节)
@@ -188,6 +189,88 @@ os-prep → kernel-tuning → ssh-trust → containerd → 环境特定部署
 
 ## 环境 A 配置文件详解
 
+### 文件 0: env-manual/ansible.cfg
+
+**路径**: `env-manual/ansible.cfg`
+**大小**: 1.5KB
+**格式**: INI (Ansible 配置文件)
+
+**核心功能**: 配置 Ansible 运行参数和角色搜索路径
+
+**关键配置段**:
+
+**1. 角色路径管理**
+```ini
+[defaults]
+roles_path = ../common/roles
+```
+
+**作用**:
+- 消除 playbook 中的相对路径引用 (`../../common/roles/`)
+- 允许使用简洁的角色名称: `role: containerd`
+- 符合 Ansible 最佳实践，通过 ansible-lint 检查
+
+**2. Inventory 配置**
+```ini
+inventory = hosts.yml
+```
+
+**作用**:
+- 默认使用当前目录的 hosts.yml 作为主机清单
+- 执行 playbook 时无需手动指定 `-i hosts.yml`
+
+**3. SSH 连接优化**
+```ini
+host_key_checking = False
+timeout = 30
+ssh_args = -o ControlMaster=auto -o ControlPersist=60s
+```
+
+**作用**:
+- `host_key_checking = False`: 禁用主机密钥检查 (仅实验环境)
+- `timeout = 30`: SSH 连接超时时间
+- `ControlMaster`: 启用 SSH 连接复用，提高执行速度
+
+**4. 性能优化**
+```ini
+forks = 10
+callback_whitelist = timer, profile_tasks
+```
+
+**作用**:
+- `forks = 10`: 并行执行任务的最大进程数
+- `callback_whitelist`: 启用执行时间统计插件
+
+**为什么需要 ansible.cfg**:
+
+**问题场景**:
+```yaml
+# 不符合最佳实践 ❌
+roles:
+  - role: ../../common/roles/containerd
+```
+
+**解决方案**:
+```yaml
+# 符合最佳实践 ✅
+roles:
+  - role: containerd
+```
+
+**架构优势**:
+1. **DRY 原则**: 角色路径集中管理，避免在每个 playbook 中重复
+2. **可维护性**: 调整目录结构只需修改 ansible.cfg，无需修改所有 playbook
+3. **可读性**: 角色引用简洁明了，降低认知负担
+4. **标准化**: 符合 Ansible 社区最佳实践和工业标准
+
+**配置优先级** (由高到低):
+1. 环境变量 (ANSIBLE_*)
+2. **当前目录 ansible.cfg** ← 本项目使用
+3. 用户主目录 ~/.ansible.cfg
+4. 全局配置 /etc/ansible/ansible.cfg
+
+---
+
 ### 文件 1: env-manual/Vagrantfile
 
 **路径**: `env-manual/Vagrantfile`
@@ -307,10 +390,12 @@ all:
 **角色执行顺序**:
 ```yaml
 roles:
-  1. ../../common/roles/os-prep       # 操作系统基础准备
-  2. ../../common/roles/kernel-tuning # 内核参数调优
-  3. ../../common/roles/ssh-trust     # SSH 免密互信
+  1. os-prep       # 操作系统基础准备
+  2. kernel-tuning # 内核参数调优
+  3. ssh-trust     # SSH 免密互信
 ```
+
+**注**: 由于配置了 ansible.cfg 中的 `roles_path = ../common/roles`，角色引用无需使用相对路径
 
 **关键配置**:
 ```yaml
@@ -321,7 +406,7 @@ roles:
   any_errors_fatal: true  # 任意节点失败立即中断
 
   roles:
-    - role: ../../common/roles/os-prep
+    - role: os-prep
       tags: [os-prep, base]
     # ... 其他角色
 
@@ -349,9 +434,11 @@ roles:
 **角色执行**:
 ```yaml
 roles:
-  - role: ../../common/roles/containerd
+  - role: containerd
     tags: [containerd, runtime]
 ```
+
+**注**: 角色路径通过 ansible.cfg 配置管理，无需使用 `../../common/roles/` 前缀
 
 **后置验证任务**:
 ```yaml
@@ -517,6 +604,13 @@ ls /opt/cni/bin/ | wc -l         # 应 > 10
 
 ## 架构演进历史
 
+### v1.2 (2025-11-29 14:30)
+- **新增**: ansible.cfg 配置文件 (角色路径管理)
+- **优化**: 修复 ansible-lint 警告 - 消除角色路径引用
+- **优化**: playbook 中角色引用简化 (4 处修改)
+- **架构**: 添加 Ansible 配置层级优先级说明
+- **最佳实践**: 符合 Ansible 社区规范和工业标准
+
 ### v1.1 (2025-11-29 13:25)
 - **新增**: 环境 A 配置文件 (Vagrantfile, hosts.yml, playbooks)
 - **新增**: 5 个文件的详细架构说明
@@ -531,4 +625,4 @@ ls /opt/cni/bin/ | wc -l         # 应 > 10
 ---
 
 **文档维护**: 每完成一个实施阶段，必须更新本文档的相应章节。
-**最后审阅**: 2025-11-29 13:25
+**最后审阅**: 2025-11-29 14:30

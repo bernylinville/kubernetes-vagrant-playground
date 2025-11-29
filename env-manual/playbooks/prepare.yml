@@ -18,17 +18,17 @@
   roles:
     # 角色 1: 操作系统基础准备
     # 任务: 禁用 Swap, 安装基础工具, 配置时区, /etc/hosts
-    - role: ../../common/roles/os-prep
+    - role: os-prep
       tags: [os-prep, base]
 
     # 角色 2: 内核参数调优
     # 任务: 加载内核模块 (overlay, br_netfilter), 配置 sysctl 参数
-    - role: ../../common/roles/kernel-tuning
+    - role: kernel-tuning
       tags: [kernel-tuning, base]
 
     # 角色 3: SSH 免密互信
     # 任务: 生成 SSH 密钥对, 分发公钥, 配置 known_hosts
-    - role: ../../common/roles/ssh-trust
+    - role: ssh-trust
       tags: [ssh-trust, base]
 
   # 后置验证任务

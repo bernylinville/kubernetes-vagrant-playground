@@ -18,7 +18,7 @@
   roles:
     # 角色 4: 容器运行时安装
     # 任务: 二进制安装 containerd, runc, CNI 插件, systemd 服务配置
-    - role: ../../common/roles/containerd
+    - role: containerd
       tags: [containerd, runtime]
 
   # 后置验证任务

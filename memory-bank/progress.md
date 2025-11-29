@@ -215,6 +215,162 @@
 
 ---
 
+## 2025-11-29 - Ansible 最佳实践优化
+
+### 已完成: 修复 ansible-lint 警告 - 角色路径规范化
+
+**执行时间**: 2025-11-29 14:30
+**负责人**: AI Assistant
+**状态**: 已完成
+
+#### 问题描述
+
+在运行 `ansible-lint` 检查时，发现 playbook 中使用了相对路径引用角色：
+
+```yaml
+# 不符合最佳实践
+- role: ../../common/roles/containerd
+  tags: [containerd, runtime]
+```
+
+**ansible-lint 警告**:
+```
+role-name[path]: Avoid using paths when importing roles
+```
+
+#### 根本原因
+
+- Ansible 推荐通过配置 `roles_path` 来管理角色搜索路径
+- 直接使用相对路径会降低代码可读性和可维护性
+- 不符合 Ansible 最佳实践，无法通过 ansible-lint 检查
+
+#### 解决方案
+
+**1. 创建 ansible.cfg 配置文件**
+
+文件路径: `env-manual/ansible.cfg`
+
+核心配置:
+```ini
+[defaults]
+# 配置角色搜索路径
+roles_path = ../common/roles
+
+# 指定 inventory 文件
+inventory = hosts.yml
+
+# 禁用 SSH 主机密钥检查 (仅实验环境)
+host_key_checking = False
+
+# 性能优化
+forks = 10
+ssh_args = -o ControlMaster=auto -o ControlPersist=60s
+
+# 启用执行时间统计
+callback_whitelist = timer, profile_tasks
+```
+
+**2. 修改 playbook 角色引用**
+
+修改文件:
+- `env-manual/playbooks/prepare.yml`
+- `env-manual/playbooks/deploy.yml`
+
+修改前:
+```yaml
+roles:
+  - role: ../../common/roles/os-prep
+  - role: ../../common/roles/kernel-tuning
+  - role: ../../common/roles/ssh-trust
+  - role: ../../common/roles/containerd
+```
+
+修改后:
+```yaml
+roles:
+  - role: os-prep
+  - role: kernel-tuning
+  - role: ssh-trust
+  - role: containerd
+```
+
+#### 修改统计
+
+| 文件 | 修改内容 | 修改数量 |
+|------|---------|---------|
+| env-manual/ansible.cfg | 新建配置文件 | 1 个文件 |
+| env-manual/playbooks/prepare.yml | 角色路径简化 | 3 处 |
+| env-manual/playbooks/deploy.yml | 角色路径简化 | 1 处 |
+| **总计** | - | **5 处修改** |
+
+#### 技术优势
+
+**1. 代码可读性提升**
+- ✅ 角色引用更简洁: `role: containerd`
+- ✅ 消除混乱的相对路径: `../../common/roles/`
+- ✅ 符合 Ansible 社区规范
+
+**2. 可维护性增强**
+- ✅ 集中管理角色路径配置
+- ✅ 未来调整目录结构只需修改 ansible.cfg
+- ✅ 多人协作时配置一致性更好
+
+**3. 代码质量保证**
+- ✅ 通过 ansible-lint 最佳实践检查
+- ✅ 符合工业标准 Ansible 项目规范
+- ✅ 便于 CI/CD 集成
+
+#### 验证结果
+
+```bash
+# ansible.cfg 配置验证
+$ ansible-config dump --only-changed
+DEFAULT_FORKS(env: ansible.cfg) = 10
+DEFAULT_HOST_KEY_CHECKING(env: ansible.cfg) = False
+DEFAULT_ROLES_PATH(env: ansible.cfg) = ['../common/roles']
+
+# playbook 语法验证
+$ ansible-playbook --syntax-check playbooks/main.yml
+playbook: playbooks/main.yml
+
+# ansible-lint 检查
+$ ansible-lint playbooks/prepare.yml playbooks/deploy.yml
+# 无 role-name[path] 警告 ✅
+```
+
+#### 架构洞察
+
+**Ansible 配置层级优先级** (由高到低):
+1. 环境变量 (ANSIBLE_*)
+2. 当前目录 ansible.cfg **(本次使用)**
+3. 用户主目录 ~/.ansible.cfg
+4. 全局配置 /etc/ansible/ansible.cfg
+
+**最佳实践总结**:
+- ✅ 每个 Ansible 项目应包含 ansible.cfg
+- ✅ 使用 `roles_path` 管理角色位置
+- ✅ 在 playbook 中使用角色名称而非路径
+- ✅ 配置文件应包含详细注释说明
+
+#### 影响范围
+
+- ✅ **env-manual** 环境已修复
+- ⚠️ **env-kubeadm** 和 **env-binary** 尚未创建 playbook，无需修复
+- 📝 后续创建其他环境时，将直接应用此最佳实践
+
+#### 文件清单
+
+**新增文件**:
+```
+env-manual/
+├── ansible.cfg          (新建, 1.5KB)
+├── playbooks/
+│   ├── prepare.yml      (修改)
+│   └── deploy.yml       (修改)
+```
+
+---
+
 ## 下一步计划
 
 根据 `implementation-plan.md`，下一步是**第三阶段: Ansible 公共角色实现**

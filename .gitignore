@@ -1,2 +1,4 @@
 .spec-workflow/
 .vagrant/
+.ansible/
+.vscode/
